@@ -525,7 +525,7 @@ export class Queue extends EventEmitter {
       .del(this.connection.key("stat", "processed", workerName))
       .del(this.connection.key("worker", "ping", workerName))
       .del(this.connection.key("worker", workerName, queues, "started"))
-      .del(this.connection.key("worker", workerName))
+      .del(this.connection.key("worker", workerName, queues))
       .srem(this.connection.key("workers"), workerName + ":" + queues);
 
     if (errorPayload) {
