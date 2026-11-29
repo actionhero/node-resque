@@ -694,6 +694,37 @@ describe("queue", () => {
         });
       });
 
+      test("can forceClean a worker in the middle of a job, removing the key holding that job", async () => {
+        const workingOnKey = `${specHelper.namespace}:worker:${workerA.name}:${specHelper.queue}`;
+
+        // hijack a worker in the middle of working on a job
+        const observed = await new Promise<{
+          existsBefore: number;
+          payloadClass: string | undefined;
+          existsAfter: number;
+          workers: Awaited<ReturnType<typeof queue.workers>>;
+        }>((resolve) => {
+          workerA.on("job", async () => {
+            workerA.removeAllListeners("job");
+            const existsBefore = await specHelper.redis.exists(workingOnKey);
+            const errorPayload = await queue.forceCleanWorker(workerA.name);
+            resolve({
+              existsBefore,
+              payloadClass: errorPayload?.payload.class,
+              existsAfter: await specHelper.redis.exists(workingOnKey),
+              workers: await queue.workers(),
+            });
+          });
+          queue.enqueue(specHelper.queue, "slowJob");
+          workerA.start();
+        });
+
+        expect(observed.existsBefore).toBe(1);
+        expect(observed.payloadClass).toBe("slowJob");
+        expect(observed.existsAfter).toBe(0);
+        expect(observed.workers[workerA.name]).toBeUndefined();
+      });
+
       test("retryStuckJobs", async () => {
         await new Promise(async (resolve) => {
           queue.enqueue(specHelper.queue, "slowJob");
