@@ -30,6 +30,14 @@ const jobs = {
     plugins: [Plugins.QueueLock, NeverRunPlugin],
     perform: (a, b) => a + b,
   } as Job<any>,
+  queueLockThenDelayQueueLock: {
+    plugins: [Plugins.QueueLock, Plugins.DelayQueueLock],
+    perform: (a, b) => a + b,
+  } as Job<any>,
+  refusedBeforeQueueLock: {
+    plugins: [NeverRunPlugin, Plugins.QueueLock],
+    perform: (a, b) => a + b,
+  } as Job<any>,
   jobWithLockTimeout: {
     plugins: [Plugins.QueueLock],
     pluginOptions: {
@@ -203,6 +211,60 @@ describe("plugins", () => {
         );
         expect(result).toHaveLength(0);
       });
+
+      test("will remove a lock on a job if an earlier plugin does not run the job", async () => {
+        const enqueue = await queue.enqueue(
+          specHelper.queue,
+          "refusedBeforeQueueLock",
+          [1, 2],
+        );
+        expect(enqueue).toBe(true);
+        expect(
+          await specHelper.redis.keys(specHelper.namespace + ":lock*"),
+        ).toHaveLength(1);
+
+        await worker.start();
+        await worker.end();
+
+        expect(await queue.length(specHelper.queue)).toBe(0);
+        const result = await specHelper.redis.keys(
+          specHelper.namespace + ":lock*",
+        );
+        expect(result).toHaveLength(0);
+      });
+    });
+
+    test("will not leave a lock behind when a later plugin refuses the enqueue", async () => {
+      await queue.enqueueIn(
+        60 * 1000,
+        specHelper.queue,
+        "queueLockThenDelayQueueLock",
+        [1, 2],
+      );
+
+      // DelayQueueLock refuses because the job is already delayed
+      const enqueue = await queue.enqueue(
+        specHelper.queue,
+        "queueLockThenDelayQueueLock",
+        [1, 2],
+      );
+      expect(enqueue).toBe(false);
+      expect(
+        await specHelper.redis.keys(specHelper.namespace + ":lock*"),
+      ).toHaveLength(0);
+
+      // once the delayed job is gone, the job can be enqueued again right away
+      await queue.delDelayed(
+        specHelper.queue,
+        "queueLockThenDelayQueueLock",
+        [1, 2],
+      );
+      const secondEnqueue = await queue.enqueue(
+        specHelper.queue,
+        "queueLockThenDelayQueueLock",
+        [1, 2],
+      );
+      expect(secondEnqueue).toBe(true);
     });
   });
 });

@@ -43,4 +43,19 @@ export abstract class Plugin {
   abstract afterEnqueue?(): Promise<boolean>;
   abstract beforePerform?(): Promise<boolean>;
   abstract afterPerform?(): Promise<boolean>;
+
+  /**
+   * Optional. Called when another plugin's `beforeEnqueue` returned `false` after this plugin's
+   * `beforeEnqueue` returned `true`, so the job was not enqueued. Use it to undo anything
+   * `beforeEnqueue` claimed (e.g. a lock key).
+   */
+  enqueueRefused?(): Promise<void>;
+
+  /**
+   * Optional. Called on every plugin of a job when a plugin's `beforePerform` returned `false`:
+   * the job has been taken off the queue and will not run, and `afterPerform` will not be called.
+   * This plugin's own `beforePerform` may or may not have run (plugins after the one that refused
+   * are skipped), so implementations should be safe to call either way.
+   */
+  performRefused?(): Promise<void>;
 }

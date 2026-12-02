@@ -1,4 +1,4 @@
-import { Queue, Worker, Scheduler, Job } from "../../src";
+import { Queue, Worker, Scheduler, Job, Plugins } from "../../src";
 import specHelper from "../utils/specHelper";
 
 // import * as RedisMock from "ioredis-mock"; // TYPE HACK!
@@ -10,7 +10,18 @@ const RedisMock: typeof Redis = require("ioredis-mock");
 const REDIS = new RedisMock();
 const connectionDetails = { redis: REDIS, pkg: "ioredis-mock" };
 
+let lockValueDuringJob: string | null = null;
+
 const jobs = {
+  lockedJob: {
+    plugins: [Plugins.JobLock],
+    pluginOptions: { JobLock: { lockTimeout: 1, renewLock: true } },
+    perform: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const keys = await REDIS.keys("*workerslock:lockedJob*");
+      lockValueDuringJob = keys.length > 0 ? await REDIS.get(keys[0]) : null;
+    },
+  } as Job<any>,
   add: {
     perform: async (a, b) => {
       const response = a + b;
@@ -82,5 +93,15 @@ describe("testing with ioredis-mock package", () => {
         resolve(null);
       });
     });
+  });
+
+  test("JobLock can take, renew, and release its lock", async () => {
+    const inlineWorker = new Worker({ connection: connectionDetails }, jobs);
+    await inlineWorker.connect();
+    await inlineWorker.performInline("lockedJob", []);
+    await inlineWorker.end();
+
+    expect(lockValueDuringJob).toMatch(/:[0-9a-f]{16}$/);
+    expect(await REDIS.keys("*workerslock:lockedJob*")).toHaveLength(0);
   });
 });

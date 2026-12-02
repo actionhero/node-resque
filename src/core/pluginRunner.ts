@@ -14,33 +14,73 @@ export async function RunPlugins(
   queue: string,
   job: Job<unknown>,
   args: Array<any>,
-  pluginCounter?: number,
 ): Promise<boolean> {
-  if (!job) return true;
-  if (!pluginCounter) pluginCounter = 0;
-  if (
-    job.plugins === null ||
-    job.plugins === undefined ||
-    job.plugins.length === 0
-  ) {
-    return true;
-  }
-  if (pluginCounter >= job.plugins.length) return true;
-
-  const pluginRefrence = job.plugins[pluginCounter];
-  const toRun = await RunPlugin(
+  const refusedAt = await RunPluginsUntilRefused(
     self,
-    pluginRefrence,
     type,
     func,
     queue,
     job,
     args,
   );
-  pluginCounter++;
-  if (toRun === false) return false;
+  return refusedAt === -1;
+}
 
-  return RunPlugins(self, type, func, queue, job, args, pluginCounter);
+/**
+ * Run a hook on each of a job's plugins in order, stopping at the first plugin that returns `false`.
+ * Returns the index of that plugin in `job.plugins`, or -1 if no plugin refused.
+ */
+export async function RunPluginsUntilRefused(
+  self: Queue | Worker,
+  type: string,
+  func: string,
+  queue: string,
+  job: Job<unknown>,
+  args: Array<any>,
+): Promise<number> {
+  if (!job || !job.plugins) return -1;
+
+  for (let i = 0; i < job.plugins.length; i++) {
+    const toRun = await RunPlugin(
+      self,
+      job.plugins[i],
+      type,
+      func,
+      queue,
+      job,
+      args,
+    );
+    if (toRun === false) return i;
+  }
+
+  return -1;
+}
+
+/**
+ * Run a cleanup hook (`enqueueRefused` or `performRefused`) on the plugins at `pluginIndexes`.
+ * Every listed plugin is called, even if an earlier one throws; the first error is re-thrown at the end.
+ */
+export async function RunRefusedHooks(
+  self: Queue | Worker,
+  type: "enqueueRefused" | "performRefused",
+  func: string,
+  queue: string,
+  job: Job<unknown>,
+  args: Array<any>,
+  pluginIndexes: Array<number>,
+) {
+  if (!job || !job.plugins) return;
+
+  let firstError: unknown;
+  for (const i of pluginIndexes) {
+    try {
+      await RunPlugin(self, job.plugins[i], type, func, queue, job, args);
+    } catch (error) {
+      if (firstError === undefined) firstError = error;
+    }
+  }
+
+  if (firstError !== undefined) throw firstError;
 }
 
 export async function RunPlugin(

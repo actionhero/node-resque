@@ -4,7 +4,11 @@ import * as os from "os";
 import { Jobs } from "..";
 import { WorkerOptions } from "../types/options";
 import { Connection } from "./connection";
-import { RunPlugins } from "./pluginRunner";
+import {
+  RunPlugins,
+  RunPluginsUntilRefused,
+  RunRefusedHooks,
+} from "./pluginRunner";
 import { ParsedJob, Queue } from "./queue";
 
 function prepareJobs(jobs: Jobs) {
@@ -260,7 +264,7 @@ export class Worker extends EventEmitter {
 
     let triedAfterPerform = false;
     try {
-      toRun = await RunPlugins(
+      const refusedAt = await RunPluginsUntilRefused(
         this,
         "beforePerform",
         job.class,
@@ -268,7 +272,8 @@ export class Worker extends EventEmitter {
         this.jobs[job.class],
         job.args,
       );
-      if (toRun === false) {
+      if (refusedAt !== -1) {
+        await this.runPerformRefused(job.class, this.queue!, job.args);
         return this.completeJob(false, startedAt);
       }
 
@@ -341,7 +346,7 @@ export class Worker extends EventEmitter {
 
     let triedAfterPerform = false;
     try {
-      toRun = await RunPlugins(
+      const refusedAt = await RunPluginsUntilRefused(
         this,
         "beforePerform",
         func,
@@ -349,7 +354,8 @@ export class Worker extends EventEmitter {
         this.jobs[func],
         args,
       );
-      if (toRun === false) {
+      if (refusedAt !== -1) {
+        await this.runPerformRefused(func, q, args);
         return;
       }
       this.result = await this.jobs[func].perform.apply(this, args);
@@ -384,6 +390,21 @@ export class Worker extends EventEmitter {
       // Allow afterPerform to clear the error
       if (this.error) throw this.error;
     }
+  }
+
+  /** Tell every plugin of a job that a `beforePerform` hook refused it, so they can clean up. */
+  private async runPerformRefused(func: string, q: string, args: Array<any>) {
+    const job = this.jobs[func];
+    const pluginIndexes = (job.plugins ?? []).map((_, i) => i);
+    await RunRefusedHooks(
+      this,
+      "performRefused",
+      func,
+      q,
+      job,
+      args,
+      pluginIndexes,
+    );
   }
 
   private async completeJob(toRespond: boolean, startedAt: number) {
