@@ -3,7 +3,11 @@ import * as os from "os";
 import { ErrorPayload, Jobs } from "..";
 import { QueueOptions } from "../types/options";
 import { Connection } from "./connection";
-import { RunPlugins } from "./pluginRunner";
+import {
+  RunPlugins,
+  RunPluginsUntilRefused,
+  RunRefusedHooks,
+} from "./pluginRunner";
 
 export type ParsedJob = {
   class: string;
@@ -83,8 +87,28 @@ export class Queue extends EventEmitter {
     args = arrayify(args);
     const job = this.jobs[func];
 
-    const toRun = await RunPlugins(this, "beforeEnqueue", func, q, job, args);
-    if (toRun === false) return toRun;
+    const refusedAt = await RunPluginsUntilRefused(
+      this,
+      "beforeEnqueue",
+      func,
+      q,
+      job,
+      args,
+    );
+    if (refusedAt !== -1) {
+      // Let the plugins that already allowed this job undo anything they claimed.
+      const allowedBy = Array.from({ length: refusedAt }, (_, i) => i);
+      await RunRefusedHooks(
+        this,
+        "enqueueRefused",
+        func,
+        q,
+        job,
+        args,
+        allowedBy,
+      );
+      return false;
+    }
 
     const response = await this.connection.redis
       .multi()
@@ -99,7 +123,7 @@ export class Queue extends EventEmitter {
     });
 
     await RunPlugins(this, "afterEnqueue", func, q, job, args);
-    return toRun;
+    return true;
   }
 
   /**

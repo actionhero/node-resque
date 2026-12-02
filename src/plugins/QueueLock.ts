@@ -40,6 +40,17 @@ export class QueueLock extends Plugin {
     return true;
   }
 
+  async enqueueRefused() {
+    // A later plugin refused the job after this one claimed the lock, so nothing was enqueued.
+    await this.queueObject.connection.redis.del(this.key());
+  }
+
+  async performRefused() {
+    // The job was taken off the queue but won't run, so it is no longer queued. If this plugin ran
+    // after the one that refused, beforePerform never got to delete the lock.
+    await this.queueObject.connection.redis.del(this.key());
+  }
+
   lockTimeout() {
     if (this.options.lockTimeout) {
       return this.options.lockTimeout;

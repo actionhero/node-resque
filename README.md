@@ -505,6 +505,9 @@ const jobs = {
 **notes**
 
 - You need to return `true` or `false` on the before hooks. `true` indicates that the action should continue, and `false` prevents it. This is called `toRun`.
+- When a before hook returns `false`, the plugins after it are skipped. Two optional hooks let a plugin undo work when that happens:
+  - `enqueueRefused()` is called on the plugins whose `beforeEnqueue` already returned `true` when a later plugin refuses the job. The job was not enqueued. For example, `QueueLock` deletes the lock it just took.
+  - `performRefused()` is called on every plugin of a job when one of them returns `false` from `beforePerform`. The job has been taken off the queue and will not run, and `afterPerform` will not be called. Plugins after the one that refused never ran `beforePerform`, so this hook should be safe to call either way.
 - If you are writing a plugin to deal with errors which may occur during your resque job, you can inspect and modify `this.worker.error` in your plugin. If `this.worker.error` is null, no error will be logged in the resque error queue.
 - There are a few included plugins, all in the `src/plugins/*` directory. You can write your own and include it like this:
 
@@ -529,6 +532,12 @@ The plugins which are included with this package are:
   - If a job with the same name, queue, and args is already in the delayed queue(s), do not enqueue it again
 - `JobLock`
   - If a job with the same name, queue, and args is already running, put this job back in the queue and try later
+  - Options (in `pluginOptions.JobLock`):
+    - `reEnqueue` (default `true`): when the job is locked, enqueue it again after `enqueueTimeout` ms (default `1001`). Set to `false` to drop it instead.
+    - `lockTimeout` (default `3600`): how long, in seconds, the lock lasts. If a worker dies mid-job, its lock blocks the job until it expires.
+    - `renewLock` (default `false`): keep extending the lock while the job runs (every `lockTimeout / 3`). Use this with a short `lockTimeout` (e.g. `30`) so that a dead worker's lock expires quickly, while a long job keeps its lock for as long as it runs. A job that blocks the event loop for longer than `lockTimeout` misses its renewals and can lose the lock.
+    - `key`: a string, or a function called on the plugin, to use as the lock key instead of one built from the job's name, queue and args.
+  - The lock holds a token for the worker that took it, and a worker only deletes or renews its own lock.
 - `QueueLock`
   - If a job with the same name, queue, and args is already in the queue, do not enqueue it again
 - `Retry`
