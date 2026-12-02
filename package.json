@@ -30,14 +30,14 @@
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.1.1",
-    "ioredis-mock": "^8.13.1",
-    "jest": "^30.2.0",
-    "node-schedule": "^2.1.1",
-    "prettier": "^3.7.4",
-    "ts-jest": "^29.4.6",
+    "@types/node": "^26.6.11",
+    "ioredis-mock": "^9.0.0",
+    "jest": "^30.5.2",
+    "node-schedule": "^2.1.2",
+    "prettier": "^3.10.1",
+    "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
-    "typedoc": "^0.28.16",
+    "typedoc": "^0.28.20",
     "typescript": "^6.0.3"
   },
   "scripts": {
